@@ -93,6 +93,45 @@ height:100%;
 font-family:Arial,sans-serif;
 }
 
+.osm-route-map .leaflet-tile-pane{
+filter:brightness(.82) saturate(.9);
+}
+
+.vision-map-station-tooltip{
+padding:0;
+border:0;
+border-radius:0;
+background:transparent;
+color:#1f2933;
+box-shadow:none;
+text-shadow:0 1px 2px rgba(0,0,0,.85);
+font-size:11px;
+font-weight:700;
+line-height:1.2;
+white-space:nowrap;
+}
+
+.vision-map-station-tooltip::before{
+display:none;
+}
+
+.osm-route-map .leaflet-tooltip{
+padding:0;
+border:0;
+border-radius:0;
+background:transparent;
+box-shadow:none;
+font-family:'Montserrat',Arial,sans-serif;
+font-size:11px;
+font-weight:700;
+line-height:1.2;
+white-space:nowrap;
+}
+
+.osm-route-map .leaflet-tooltip::before{
+display:none;
+}
+
 .osm-map-expand{
 width:34px;
 height:34px;

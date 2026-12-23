@@ -241,12 +241,16 @@ function loadMapLibreLayer(){
 
 }
 
-async function addDarkMapLayer(map){
+async function addSatelliteMapLayer(map){
 
-    const maplibreGL = await loadMapLibreLayer();
-    maplibreGL({
-        style: "https://tiles.openfreemap.org/styles/dark"
-    }).addTo(map);
+    const leaflet = await loadLeaflet();
+    leaflet.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        {
+            maxZoom: 19,
+            attribution: "Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics"
+        }
+    ).addTo(map);
 
 }
 
@@ -353,7 +357,7 @@ function getOsmStations(elements){
 
 }
 
-async function fetchOsmRouteId(osmId, osmType = ""){
+async function fetchOsmRouteId(osmId, osmType = "", hiddenWayIds = []){
     const id = osmId ? Number(osmId) : 0;
     if(osmId && (!Number.isSafeInteger(id) || id <= 0)){
         throw new Error(`Geçersiz OpenStreetMap kimliği: ${osmId}`);
@@ -363,7 +367,9 @@ async function fetchOsmRouteId(osmId, osmType = ""){
         throw new Error(`Geçersiz OpenStreetMap nesne türü: ${osmType}`);
     }
 
-    const cacheKey = `${osmType || "auto"}:${id}`;
+    const normalizedHiddenWayIds = [...new Set(hiddenWayIds.map(Number).filter(Number.isSafeInteger))]
+        .sort((first, second)=>first-second);
+    const cacheKey = `${osmType || "auto"}:${id}:${normalizedHiddenWayIds.join(",")}`;
     if(routeDataCache.has(cacheKey)){
         return routeDataCache.get(cacheKey);
     }
@@ -401,7 +407,7 @@ async function fetchOsmRouteId(osmId, osmType = ""){
                         ))
                         .filter(Boolean)
                     : [];
-            });
+            }).filter(way => !normalizedHiddenWayIds.includes(way.id));
             const segments = ways
                 .map(way => (way.geometry || way.nodes?.map(nodeId => nodes.get(nodeId)) || [])
                     .filter(Boolean))
@@ -426,13 +432,85 @@ async function fetchOsmRouteId(osmId, osmType = ""){
 }
 
 async function fetchOsmRoute(route, routeIds = getOsmRouteIds(route)){
+    const hiddenWayIds = (route.dataset.hiddenWayIds || "")
+        .split(",")
+        .map(value=>value.trim())
+        .filter(Boolean);
     const routeData = await Promise.all(
-        routeIds.map(({ id, type }) => fetchOsmRouteId(id, type))
+        routeIds.map(({ id, type }) => fetchOsmRouteId(id, type, hiddenWayIds))
     );
     return {
         segments: routeData.flatMap(data => data.segments),
         stations: deduplicateOsmStations(routeData.flatMap(data => data.stations))
     };
+}
+
+function placeStationTooltips(map, stationMarkers){
+    window.requestAnimationFrame(()=>{
+        const occupiedAreas = [];
+
+        stationMarkers.forEach(marker=>{
+            if(marker.stationVisible === false){
+                return;
+            }
+            const tooltip = marker.getTooltip();
+            const tooltipElement = tooltip?.getElement();
+            if(!tooltip || !tooltipElement){
+                return;
+            }
+
+            tooltip.options.direction = "right";
+            tooltip.options.offset = [2, 0];
+            tooltip.update();
+
+            const tooltipRect = tooltipElement.getBoundingClientRect();
+            const mapRect = map.getContainer().getBoundingClientRect();
+            const stationPoint = map.latLngToContainerPoint(marker.getLatLng());
+            const labelWidth = tooltipRect.width;
+            const labelHeight = tooltipRect.height;
+            const stationRadius = 5;
+            const padding = 4;
+
+            const candidates = [
+                { direction:"right", offset:[padding,0], left:stationPoint.x + stationRadius + padding, top:stationPoint.y - labelHeight / 2 },
+                { direction:"left", offset:[-padding,0], left:stationPoint.x - stationRadius - padding - labelWidth, top:stationPoint.y - labelHeight / 2 },
+                { direction:"top", offset:[0,-padding], left:stationPoint.x - labelWidth / 2, top:stationPoint.y - stationRadius - padding - labelHeight },
+                { direction:"bottom", offset:[0,padding], left:stationPoint.x - labelWidth / 2, top:stationPoint.y + stationRadius + padding }
+            ];
+
+            const getOverlapArea = (candidate)=>{
+                let overlapArea = 0;
+                occupiedAreas.forEach(area=>{
+                    const overlapWidth = Math.max(0,
+                        Math.min(candidate.left + labelWidth, area.left + area.width) -
+                        Math.max(candidate.left, area.left));
+                    const overlapHeight = Math.max(0,
+                        Math.min(candidate.top + labelHeight, area.top + area.height) -
+                        Math.max(candidate.top, area.top));
+                    overlapArea += overlapWidth * overlapHeight;
+                });
+                return overlapArea;
+            };
+
+            const candidate = candidates
+                .filter(position =>
+                    position.left >= 0 &&
+                    position.top >= 0 &&
+                    position.left + labelWidth <= mapRect.width &&
+                    position.top + labelHeight <= mapRect.height)
+                .sort((first, second)=>getOverlapArea(first)-getOverlapArea(second))[0] || candidates[0];
+
+            tooltip.options.direction = candidate.direction;
+            tooltip.options.offset = candidate.offset;
+            tooltip.update();
+            occupiedAreas.push({
+                left:candidate.left,
+                top:candidate.top,
+                width:labelWidth,
+                height:labelHeight
+            });
+        });
+    });
 }
 
 async function initializeOsmRoute(route){
@@ -470,7 +548,7 @@ async function initializeOsmRoute(route){
 
         const map = leaflet.map(mapElement, { scrollWheelZoom: true })
             .setView([40.98, 29.12], 10);
-        await addDarkMapLayer(map);
+        await addSatelliteMapLayer(map);
 
         const color = route.dataset.osmColor || "#e91977";
         if(baseRouteData){
@@ -499,6 +577,7 @@ async function initializeOsmRoute(route){
             };
             legendControl.addTo(map);
         }
+        const stationMarkers = [];
         const routeLines = leaflet.featureGroup([
             ...(baseRouteData?.segments || []).map(coordinates => leaflet.polyline(coordinates, {
                 color: "#858585",
@@ -512,31 +591,56 @@ async function initializeOsmRoute(route){
             }))
         ]).addTo(map);
         baseRouteData?.stations.forEach(station => {
-            const popup = document.createElement("span");
-            popup.textContent = station.name;
-            leaflet.circleMarker(station.coordinates, {
+            const stationMarker = leaflet.circleMarker(station.coordinates, {
                 radius: 5,
                 color: "#858585",
                 weight: 2,
                 fillColor: "#ffffff",
-                fillOpacity: 1
-            }).bindPopup(popup).addTo(map);
+                fillOpacity: 0,
+                opacity: 0
+            }).addTo(map);
+            stationMarkers.push(stationMarker);
         });
         stations.forEach(station => {
             const popup = document.createElement("span");
             popup.textContent = station.name;
-            leaflet.circleMarker(station.coordinates, {
+            const stationMarker = leaflet.circleMarker(station.coordinates, {
                 radius: 5,
                 color,
                 weight: 2,
                 fillColor: "#ffffff",
-                fillOpacity: 1
-            }).bindPopup(popup).addTo(map);
+                fillOpacity: 0,
+                opacity: 0
+            }).bindPopup(popup).bindTooltip(station.name, {
+                permanent: true,
+                direction: "right",
+                offset: [2, 0],
+                className: "vision-map-station-tooltip",
+                opacity: 0
+            }).addTo(map);
+            stationMarkers.push(stationMarker);
         });
 
         const bounds = routeLines.getBounds();
         map.fitBounds(bounds, { padding: [20, 20] });
         routeMapBounds.set(map, bounds);
+
+        const updateStationVisibility = ()=>{
+            const isExpanded = mapElement.classList.contains("osm-route-map--expanded");
+            stationMarkers.forEach(marker=>{
+                marker.setStyle({
+                    opacity: isExpanded ? 1 : 0,
+                    fillOpacity: isExpanded ? 1 : 0
+                });
+                marker.getTooltip()?.setOpacity(isExpanded ? 1 : 0);
+            });
+            if(isExpanded){
+                placeStationTooltips(map, stationMarkers);
+            }
+        };
+        map.on("zoomend", updateStationVisibility);
+        map.on("moveend", updateStationVisibility);
+        updateStationVisibility();
 
         const expandControl = leaflet.control({ position: "topleft" });
         expandControl.onAdd = ()=>{
@@ -630,6 +734,7 @@ function openExpandedMap(mapElement, map, expandButton){
         }
         window.removeEventListener("keydown", handleEscape);
         map.invalidateSize();
+        map.fire("moveend");
     }
 
     function handleEscape(event){
@@ -650,6 +755,7 @@ function openExpandedMap(mapElement, map, expandButton){
         if(bounds){
             map.fitBounds(bounds, { padding: [60, 60] });
         }
+        map.fire("moveend");
     }, 100);
 }
 
@@ -686,7 +792,7 @@ async function initializeVisionMap(){
         ]);
         const map = leaflet.map(mapElement, { scrollWheelZoom: true })
             .setView([40.98, 29.12], 10);
-        await addDarkMapLayer(map);
+        await addSatelliteMapLayer(map);
         const routes = [];
         const seenIds = new Set();
         const legendedLines = new Set();
@@ -719,6 +825,10 @@ async function initializeVisionMap(){
                         route,
                         id,
                         type,
+                        hiddenWayIds: (route.dataset.hiddenWayIds || "")
+                            .split(",")
+                            .map(value=>value.trim())
+                            .filter(Boolean),
                         title,
                         color: route.dataset.osmColor || "#65656a",
                         href: `${page}#search-line-${lineIndex}`
@@ -732,7 +842,7 @@ async function initializeVisionMap(){
 
         for(const route of routes){
             try{
-                const routeData = await fetchOsmRouteId(route.id, route.type);
+                const routeData = await fetchOsmRouteId(route.id, route.type, route.hiddenWayIds);
                 const lineLayers = routeData.segments.map(coordinates => leaflet.polyline(coordinates, {
                     color: route.color,
                     weight: 5,
@@ -749,7 +859,20 @@ async function initializeVisionMap(){
                         fillColor: "#ffffff",
                         fillOpacity: 0,
                         opacity: 0
-                    }).bindPopup(popup).addTo(map);
+                    }).bindPopup(popup).bindTooltip(station.name, {
+                        permanent: true,
+                        direction: "right",
+                        offset: [2, 0],
+                        className: "vision-map-station-tooltip",
+                        opacity: 0
+                    }).addTo(map);
+                    stationMarker.stationName = station.name;
+                    const lowerTitle = route.title.toLocaleLowerCase("tr-TR");
+                    stationMarker.minimumZoom =
+                        /^T3\b/i.test(route.title) ||
+                        lowerTitle.includes("üsküdar") && lowerTitle.includes("maltepe")
+                            ? 16
+                            : 14;
                     stationMarkers.push(stationMarker);
                 });
                 const popupLink = document.createElement("a");
@@ -786,13 +909,20 @@ async function initializeVisionMap(){
         }
 
         const updateStationVisibility = ()=>{
-            const isVisible = map.getZoom() >= 15;
-            stationMarkers.forEach(marker => marker.setStyle({
-                opacity: isVisible ? 1 : 0,
-                fillOpacity: isVisible ? 1 : 0
-            }));
+            const zoom = map.getZoom();
+            stationMarkers.forEach(marker => {
+                const isVisible = zoom >= (marker.minimumZoom || 14);
+                marker.stationVisible = isVisible;
+                marker.setStyle({
+                    opacity: isVisible ? 1 : 0,
+                    fillOpacity: isVisible ? 1 : 0
+                });
+                marker.getTooltip()?.setOpacity(isVisible ? 1 : 0);
+            });
+            placeStationTooltips(map, stationMarkers);
         };
         map.on("zoomend", updateStationVisibility);
+        map.on("moveend", updateStationVisibility);
         updateStationVisibility();
 
         const expandControl = leaflet.control({ position: "topleft" });

@@ -99,6 +99,23 @@
     border-left-color:#008c95;
 }
 
+.dark .vision-map-station-tooltip{
+    border:0;
+    background:transparent;
+    color:#f2f5f7;
+    text-shadow:0 1px 2px rgba(0,0,0,.95);
+}
+
+.dark .vision-map-station-tooltip::before{
+    display:none;
+}
+
+.dark .osm-route-map .leaflet-tooltip{
+    border:0;
+    background:transparent;
+    color:#f2f5f7;
+}
+
 .dark .line-title.t,
 .dark .line-title.m{
     border-left-color:#777;

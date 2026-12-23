@@ -309,6 +309,25 @@
     font-weight:700;
 }
 
+.vision-map-station-tooltip{
+    padding:0;
+    border:0;
+    border-radius:0;
+    background:transparent;
+    color:#1f2933;
+    box-shadow:none;
+    text-shadow:0 1px 2px rgba(0,0,0,.85);
+    font-size:11px;
+    font-weight:700;
+    line-height:1.2;
+    white-space:nowrap;
+}
+
+.vision-map-station-tooltip::before{
+    display:none;
+}
+
+
 .dark .vision-map-panel{
     background:#1e1e1e;
     border-color:#333;
@@ -320,6 +339,16 @@
 
 .dark .vision-map-popup-link{
     color:#84adff;
+}
+
+.dark .vision-map-station-tooltip{
+    border:0;
+    background:transparent;
+    color:#f2f5f7;
+}
+
+.dark .vision-map-station-tooltip::before{
+    display:none;
 }
 
 .m4b-progress .progress-fill{
@@ -336,14 +365,6 @@
 
 .m10-progress .completion-percent{
     color:#4da93e;
-}
-
-.m12-progress .progress-fill{
-    background:linear-gradient(90deg, #cad300, #e3ed2f);
-}
-
-.m12-progress .completion-percent{
-    color:#899000;
 }
 
 .m13-progress .progress-fill{

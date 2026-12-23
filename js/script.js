@@ -51,6 +51,33 @@ function openLine(element){
 
 }
 
+document.querySelectorAll(".line-title").forEach((title, index)=>{
+    const content = title.nextElementSibling;
+    if(!content){
+        return;
+    }
+
+    if(!content.id){
+        content.id = `line-panel-${index + 1}`;
+    }
+    title.setAttribute("aria-controls", content.id);
+
+    if(!title.hasAttribute("aria-expanded")){
+        title.setAttribute("aria-expanded", String(content.classList.contains("active")));
+    }
+
+    if(title.tagName !== "BUTTON"){
+        title.setAttribute("role", "button");
+        title.setAttribute("tabindex", "0");
+        title.addEventListener("keydown", event=>{
+            if(event.key === "Enter" || event.key === " "){
+                event.preventDefault();
+                openLine(title);
+            }
+        });
+    }
+});
+
 const searchLineMatch = window.location.hash.match(/^#search-line-(\d+)$/);
 
 if(searchLineMatch){
@@ -154,7 +181,6 @@ updateCountdowns();
 setInterval(updateCountdowns, 60000);
 
 let leafletLoadPromise;
-let mapLibreLayerPromise;
 const routeDataCache = new Map();
 const routeMaps = new WeakMap();
 const routeMapBounds = new WeakMap();
@@ -196,48 +222,6 @@ function loadLeaflet(){
     });
 
     return leafletLoadPromise;
-
-}
-
-function loadMapLibreLayer(){
-
-    if(window.MaplibreGLLeaflet?.maplibreGL){
-        return Promise.resolve(window.MaplibreGLLeaflet.maplibreGL);
-    }
-
-    if(mapLibreLayerPromise){
-        return mapLibreLayerPromise;
-    }
-
-    const mapLibreCss = document.createElement("link");
-    mapLibreCss.rel = "stylesheet";
-    mapLibreCss.href = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css";
-    mapLibreLayerPromise = new Promise((resolve, reject)=>{
-        mapLibreCss.onload = resolve;
-        mapLibreCss.onerror = ()=>reject(new Error("MapLibre GL stilleri yüklenemedi."));
-        document.head.append(mapLibreCss);
-    }).then(()=>new Promise((resolve, reject)=>{
-        const mapLibreScript = document.createElement("script");
-        mapLibreScript.src = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js";
-        mapLibreScript.onload = ()=>{
-            const leafletAdapterScript = document.createElement("script");
-            leafletAdapterScript.src = "https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js";
-            leafletAdapterScript.onload = ()=>{
-                const maplibreGL = window.MaplibreGLLeaflet?.maplibreGL;
-                if(!maplibreGL){
-                    reject(new Error("MapLibre Leaflet bağdaştırıcısı yüklenemedi."));
-                    return;
-                }
-                resolve(maplibreGL);
-            };
-            leafletAdapterScript.onerror = ()=>reject(new Error("MapLibre Leaflet bağdaştırıcısı yüklenemedi."));
-            document.head.append(leafletAdapterScript);
-        };
-        mapLibreScript.onerror = ()=>reject(new Error("MapLibre GL kütüphanesi yüklenemedi."));
-        document.head.append(mapLibreScript);
-    }));
-
-    return mapLibreLayerPromise;
 
 }
 

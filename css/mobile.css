@@ -259,6 +259,20 @@ img{
 
 @media(max-width:768px){
 
+.vision-map-station-tooltip,
+.osm-route-map .leaflet-tooltip{
+    padding:0 !important;
+    border:0 !important;
+    border-radius:0 !important;
+    background:transparent !important;
+    box-shadow:none !important;
+}
+
+.vision-map-station-tooltip::before,
+.osm-route-map .leaflet-tooltip::before{
+    display:none !important;
+}
+
 .index-content{
     padding-top:60px;
 }
